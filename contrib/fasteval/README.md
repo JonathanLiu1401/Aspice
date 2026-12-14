@@ -115,3 +115,50 @@ stops its own Spectre children and removes its local dir.
 - An output whose expression changes in Maestro (you edited `opt_<cand>.il`) needs a new capture.
 - Schematic changes need a new capture too: the design netlist is frozen in the template.
 - Final numbers come from Maestro, not from fasteval.
+
+## 6. Running unattended: lessons from the first weekend run
+
+The first unattended run (2026-12-11 to 12-14, about 40 hosts, about 20 searches) found these. The code fixes are
+listed in `TODO.md`; the rules below are how to operate it.
+
+**Before launch**
+- **Check the objective exists.** The spec's `objective` (default `FoM_dB`) must be an output of the template. One
+  template had only `FoM_raw`: every point logged obj = -10000 and CMA-ES walked blind for 5,120 points (another
+  weekend search, 174k points). Run one probe batch and confirm the objective is finite before you leave it.
+- **Check every constraint output is finite at the start point.** A non-finite constraint is a failure, not a skip.
+  A standalone buffer solved to its zero-current state gave PM = nan, the PM >= 65 deg penalty dropped out, and the
+  search climbed to a 30 deg buffer. Give self-biased benches a nodeset or a start-up.
+- **Check the spec's ranges.** One spec had two variable ranges swapped and searched the wrong space all night.
+- **Size batches from the measured rate.** A batch must finish well under the 4 h batch deadline. A 51k-point batch
+  on 3 hosts needed about 8 h and timed out; a 15k-point batch at 4.4k points/h sat at 3.5 h. Cut the batch, not the
+  deadline.
+- **Get speed from chunk size, not process count.** Each Spectre process pays a 10-40 s license checkout, so
+  64-point chunks left hosts at about 30 % duty. Use 500+ points per chunk (`chunk_max` 640) and send at least
+  `hosts x conc x chunk` points per call so every process gets a full chunk.
+
+**While it runs**
+- **Prove it within 15 minutes:** finite objective values on real points. 0 scored after 20 minutes, or a scored
+  fraction that collapses, means BROKEN: stop it by PID, find the cause, fix it, relaunch. Never log "0 scored"
+  and move on.
+- **Watch it on a timer** with a checker (BROKEN / STALLED / DEGRADED / EMPTY), not by eye.
+- **An auto-restarter must know what was superseded.** One restarter brought back 5 searches that had already been
+  replaced by newer versions. Rename a replaced spec and its log (e.g. `*.superseded`) so nothing restarts it.
+- **A host can go down mid-run** (ssh connect timeout). Swap it in the spec and restart; the search does not skip it
+  yet.
+- **Salvage a timed-out batch:** its finished chunks are still in the run dir. Copy them into the log before you
+  restart with a smaller batch.
+
+**Shared resources**
+- **Stay under your Spectre seat cap** (the site's per-user share of the license pool) and keep each search to a
+  modest slice of it (60 seats was the per-search limit on that run).
+- **Never run `fasteval cleanup --all` while any search is live.** It stops every worker you own: one interrupted
+  cleanup killed four running searches, which then died with "worker ended without results".
+- **Kill only your own PIDs**, and clean host `/var/tmp` when the runs end. Copy anything worth keeping to NFS first.
+
+**Trusting the results**
+- **Re-solve every top point fresh** (`verify_top`, `fresh='auto'`). A batched DC solve starts from the previous
+  point and can land in another DC state: one batch best of 248.11 dB re-solved to 214.6, another of 119.8 to -164.
+- **Confirm in Maestro** at sign-off tolerances. Same tolerances matched to every printed digit (worst 0.009 dB of
+  FoM); tight tolerances (reltol 1e-6) moved an offset-dominated FoM by -0.9 to +0.33 dB.
+- **Sub-uV offset optima are knife-edge trims.** One resistor grid step cost 18 dB. Report the sensitivity with the
+  point and plan a post-extraction re-trim.

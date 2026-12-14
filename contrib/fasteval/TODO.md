@@ -55,3 +55,5 @@ Still to do (add to the list above):
       - `launch_extra.py`.
 - [ ] **License cap.** Make the per-user seat cap a first-class setting. The run used a 450-seat cap on a shared
       900-seat pool.
+- [ ] **Scoped cleanup.** `cleanup --all` stops every worker the user owns. Limit it to named run ids, so a cleanup cannot kill live searches (one interrupted cleanup killed four).
+- [ ] **Superseded specs.** The auto-restarter must skip a spec that a newer version replaced (it restarted 5 superseded searches). Mark replaced specs, e.g. `*.superseded`.
